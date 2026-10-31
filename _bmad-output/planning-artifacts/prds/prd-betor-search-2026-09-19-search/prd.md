@@ -1,8 +1,8 @@
 ---
 title: Betor Search - Endpoint Público de Catalogo
-status: draft
+status: final
 created: 2026-09-19
-updated: 2026-10-21
+updated: 2026-10-30
 ---
 
 # PRD: Betor Search - Endpoint Público de Catálogo
@@ -19,6 +19,7 @@ A camada Betor Search deve continuar funcionando como uma interface de consulta 
 - O BeTor expõe o dump do catálogo em `https://v1.betor.top/download-items/` sem exigir autenticação.
 - O serviço deve considerar esse endpoint como padrão para bootstrapping e atualização do catálogo em memória.
 - O projeto já define endpoints versionados em `/v1` e um arquivo Cardigann para indexação no Prowlarr.
+- Sonarr/Prowlarr podem enviar temporada e episódio dentro de `q`. No exemplo informado, a consulta com `q=S13E12` retorna 1 resultado, enquanto a mesma consulta sem `q` retorna 6; a contagem é evidência do problema observado, não um valor fixo do contrato.
 - A aplicação precisa de um componente de sincronização que garanta carregamento inicial, atualização automática em background e status observável.
 - A autenticação do cliente do BeTor deixou de ser parte da estratégia operacional da busca local.
 
@@ -107,6 +108,27 @@ Consequências testáveis:
 - Filtros por `movie` e `tv` funcionam corretamente.
 - A lógica de busca do endpoint `/v1/search/` permanece compatível com a definição do indexador.
 
+#### FR-9: Extrair qualificadores de temporada e episódio de `q`
+Quando o parâmetro `q` contiver um qualificador no formato `SxxEyy` ou `Sxx`, o sistema deve interpretar os números como filtros de temporada e, quando informado, episódio. A interpretação deve aceitar letras maiúsculas ou minúsculas e exigir dois dígitos em cada número.
+
+Se `q` também contiver texto de título, o sistema deve preservar esse texto para a busca textual e não pesquisar o qualificador como parte do título. Os valores extraídos devem ser agregados aos valores explícitos de `season` e `episode`, sem substituir os parâmetros recebidos.
+
+Consequências testáveis:
+- `q=S13E13` aplica temporada 13 e episódio 13.
+- `q=Amerikai Horror Story S13E13` preserva `Amerikai Horror Story` como texto de busca e aplica temporada 13 e episódio 13.
+- `q=Adults S01` preserva `Adults` como texto de busca e aplica somente temporada 1.
+- `q=s01e02` é interpretado como temporada 1 e episódio 2.
+- Formas sem zero à esquerda, como `S1E2`, não precisam ser interpretadas como qualificadores.
+- Quando `q` contiver apenas um qualificador, a busca aplica os filtros extraídos sem exigir um termo textual não vazio.
+
+#### FR-10: Suportar múltiplos valores de temporada e episódio
+O endpoint deve aceitar ocorrências repetidas de `season` e `episode`. Valores múltiplos do mesmo campo devem ser combinados com OR. Quando ambos os campos estiverem presentes, temporada e episódio devem restringir a busca em conjunto, permitindo o produto cruzado de seus valores. Valores extraídos de `q` participam das mesmas listas de valores dos parâmetros explícitos.
+
+Consequências testáveis:
+- `season=1&episode=1&episode=2` retorna itens da temporada 1 que tenham o episódio 1 ou o episódio 2.
+- `season=1&season=2&episode=1&episode=2` aceita as combinações S01E01, S01E02, S02E01 e S02E02.
+- Se `q=S02E02` vier junto de `season=1&episode=1`, os filtros aceitam o produto cruzado das temporadas 1 e 2 com os episódios 1 e 2.
+
 ### 5.4 Componente de health
 #### FR-7: Incluir status do catálogo no health
 O endpoint `/health` deve incorporar o estado do componente de catálogo como parte de sua resposta.
@@ -152,6 +174,9 @@ Consequências testáveis:
 - CA-4: o health inclui status do componente e timestamp da última execução.
 - CA-5: o endpoint `/v1/search/` consulta o catálogo local e respeita filtros principais.
 - CA-6: a documentação operacional contém um bloco de exemplo com execução via Docker e via binário compilado.
+- CA-7: Qualificadores `SxxEyy` e `Sxx` em `q` são convertidos em filtros, sem remover eventual texto de título; a busca aceita os qualificadores em maiúsculas e minúsculas.
+- CA-8: Valores explícitos repetidos e valores extraídos de `q` são agregados; valores do mesmo campo são alternativas e os campos de temporada e episódio são combinados pelo produto cruzado.
+- CA-9: Consultas sem qualificadores reconhecidos em `q` mantêm o comportamento de busca textual existente.
 
 ## 9. Fora de Escopo
 - Redis, banco de dados ou cache distribuído.
@@ -163,6 +188,8 @@ Consequências testáveis:
 - [DECISION] O catálogo deve usar o endpoint público `https://v1.betor.top/download-items/` como fonte padrão.
 - [DECISION] O sincronismo do catálogo não deve depender de autenticação básica nem de credenciais armazenadas em ambiente.
 - [DECISION] O endpoint `/v1/search/` deve cobrir os inputs do Cardigann em [betor-search.yml](betor-search.yml), incluindo `q`, `imdb_id`, `tmdb_id`, `item_type`, `season` e `episode`.
+- [DECISION] `q` deve reconhecer qualificadores `SxxEyy` e `Sxx`, sem diferenciar maiúsculas de minúsculas, preservando o texto de título e agregando os valores extraídos aos filtros explícitos; formas sem zero à esquerda não são necessárias.
+- [DECISION] `season` e `episode` aceitam múltiplos valores com OR dentro de cada campo e produto cruzado entre os campos, inclusive quando os valores vêm de `q` e dos parâmetros explícitos.
 - [DECISION] O status do health do componente deve usar `UP`, `DOWN` e `DEGRADED`, seguindo esta regra: `UP` quando a última sincronização foi bem-sucedida; `DEGRADED` quando a última tentativa falhou, mas há dados em memória válidos; `DOWN` quando nunca houve carregamento com sucesso.
 - [DECISION] O componente de catálogo é crítico, mas a resposta geral do health só deve ser `DOWN` se o componente estiver em `DOWN`.
 
