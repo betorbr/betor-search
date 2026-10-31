@@ -38,6 +38,35 @@ func TestHandler_SearchReturnsResults(t *testing.T) {
 	}
 }
 
+func TestHandler_SearchExtractsQualifierFromDecodedQuery(t *testing.T) {
+	service := application.NewServiceWithItems([]application.Item{
+		{ID: "matching", ItemType: "tv", TorrentName: "Amerikai Horror Story", Seasons: []int{13}, Episodes: []application.Episode{{Season: 13, Episode: 13}}},
+		{ID: "wrong-episode", ItemType: "tv", TorrentName: "Amerikai Horror Story", Seasons: []int{13}, Episodes: []application.Episode{{Season: 13, Episode: 12}}},
+		{ID: "wrong-season", ItemType: "tv", TorrentName: "Amerikai Horror Story", Seasons: []int{12}, Episodes: []application.Episode{{Season: 12, Episode: 13}}},
+	}, "", 30*time.Minute)
+	handler := NewHandler(&service)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/search/?q=Amerikai+Horror+Story+s13e13&page=1&size=10", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	var payload struct {
+		Items []application.Item `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(payload.Items) != 1 {
+		t.Fatalf("len(items) = %d, want 1", len(payload.Items))
+	}
+	if got, want := payload.Items[0].ID, "matching"; got != want {
+		t.Fatalf("result id = %q, want %q", got, want)
+	}
+}
+
 func TestHandler_SearchReadsLiveServiceState(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

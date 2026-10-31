@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -166,6 +167,8 @@ type SearchResult struct {
 	Catalog CatalogMetadata `json:"_catalog"`
 }
 
+var seasonEpisodeQualifier = regexp.MustCompile(`(?i)\bS([0-9]{2})(?:E([0-9]{2}))?\b`)
+
 type Service struct {
 	mu                 sync.RWMutex
 	items              []Item
@@ -231,6 +234,7 @@ func NewServiceWithItems(items []Item, downloadURL string, interval time.Duratio
 }
 
 func (s Service) Search(query string, filter SearchFilter) (SearchResult, error) {
+	query, filter = extractSeasonEpisodeQualifier(query, filter)
 	if filter.Page <= 0 {
 		filter.Page = 1
 	}
@@ -518,19 +522,24 @@ func matchQuery(item Item, query string, filter SearchFilter) bool {
 	if filter.ItemType != "" && !strings.EqualFold(item.ItemType, filter.ItemType) {
 		return false
 	}
-	if len(filter.Season) > 0 && !containsInt(item.Seasons, filter.Season) {
-		return false
-	}
-	if len(filter.Episode) > 0 {
+	if len(filter.Season) > 0 && len(filter.Episode) > 0 {
 		matched := false
 		for _, episode := range item.Episodes {
-			for _, target := range filter.Episode {
-				if episode.Episode == target {
-					matched = true
-					break
-				}
+			if containsInt([]int{episode.Season}, filter.Season) && containsInt([]int{episode.Episode}, filter.Episode) {
+				matched = true
+				break
 			}
-			if matched {
+		}
+		if !matched {
+			return false
+		}
+	} else if len(filter.Season) > 0 && !containsInt(item.Seasons, filter.Season) {
+		return false
+	} else if len(filter.Episode) > 0 {
+		matched := false
+		for _, episode := range item.Episodes {
+			if containsInt([]int{episode.Episode}, filter.Episode) {
+				matched = true
 				break
 			}
 		}
@@ -539,6 +548,29 @@ func matchQuery(item Item, query string, filter SearchFilter) bool {
 		}
 	}
 	return true
+}
+
+func extractSeasonEpisodeQualifier(query string, filter SearchFilter) (string, SearchFilter) {
+	match := seasonEpisodeQualifier.FindStringSubmatchIndex(query)
+	if match == nil {
+		return query, filter
+	}
+
+	season, err := strconv.Atoi(query[match[2]:match[3]])
+	if err != nil {
+		return query, filter
+	}
+	filter.Season = append(filter.Season, season)
+	if match[4] >= 0 {
+		episode, err := strconv.Atoi(query[match[4]:match[5]])
+		if err != nil {
+			return query, filter
+		}
+		filter.Episode = append(filter.Episode, episode)
+	}
+
+	query = strings.TrimSpace(query[:match[0]] + " " + query[match[1]:])
+	return strings.Join(strings.Fields(query), " "), filter
 }
 
 func parseIntList(values string) []int {

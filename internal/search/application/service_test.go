@@ -318,6 +318,84 @@ func TestSearchService_QueryByKeyword(t *testing.T) {
 	}
 }
 
+func TestSearchService_ExtractsSeasonEpisodeQualifiers(t *testing.T) {
+	makeItem := func(id, title string, seasons []int, episodes ...Episode) Item {
+		return Item{
+			ID:          id,
+			ItemType:    "tv",
+			TorrentName: title,
+			Seasons:     seasons,
+			Episodes:    episodes,
+		}
+	}
+	items := []Item{
+		makeItem("ahs-s13e13", "Amerikai Horror Story", []int{13}, Episode{Season: 13, Episode: 13}),
+		makeItem("ahs-s13e12", "Amerikai Horror Story", []int{13}, Episode{Season: 13, Episode: 12}),
+		makeItem("ahs-s12e13", "Amerikai Horror Story", []int{12}, Episode{Season: 12, Episode: 13}),
+		makeItem("adults-s01e07", "Adults", []int{1}, Episode{Season: 1, Episode: 7}),
+		makeItem("adults-s02e01", "Adults", []int{2}, Episode{Season: 2, Episode: 1}),
+		makeItem("pair-s01e01", "Pair S01E01", []int{1}, Episode{Season: 1, Episode: 1}),
+		makeItem("pair-s01e02", "Pair 1-2", []int{1}, Episode{Season: 1, Episode: 2}),
+		makeItem("pair-s02e01", "Pair S02E01", []int{2}, Episode{Season: 2, Episode: 1}),
+		makeItem("pair-s02e02", "Pair S02E02", []int{2}, Episode{Season: 2, Episode: 2}),
+		makeItem("pair-gap", "Pair gap", []int{1, 2}, Episode{Season: 1, Episode: 3}, Episode{Season: 2, Episode: 2}),
+	}
+	tests := []struct {
+		name    string
+		query   string
+		filter  SearchFilter
+		wantIDs []string
+	}{
+		{
+			name:    "title text and qualifier",
+			query:   "Amerikai Horror Story S13E13",
+			wantIDs: []string{"ahs-s13e13"},
+		},
+		{
+			name:    "lowercase qualifier without title",
+			query:   "s13e13",
+			wantIDs: []string{"ahs-s13e13"},
+		},
+		{
+			name:    "season only qualifier",
+			query:   "Adults S01",
+			wantIDs: []string{"adults-s01e07"},
+		},
+		{
+			name:    "qualifier values are added to explicit filters",
+			query:   "S02E02",
+			filter:  SearchFilter{Season: []int{1}, Episode: []int{1}},
+			wantIDs: []string{"adults-s02e01", "pair-s01e01", "pair-s01e02", "pair-s02e01", "pair-s02e02", "pair-gap"},
+		},
+		{
+			name:    "season and episode must match the same episode",
+			query:   "S01E02",
+			wantIDs: []string{"pair-s01e02"},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			results, err := (Service{items: items}).Search(test.query, test.filter)
+			if err != nil {
+				t.Fatalf("Search returned error: %v", err)
+			}
+			gotIDs := make(map[string]bool, len(results.Items))
+			for _, item := range results.Items {
+				gotIDs[item.ID] = true
+			}
+			if len(gotIDs) != len(test.wantIDs) {
+				t.Fatalf("result IDs = %v, want %v", gotIDs, test.wantIDs)
+			}
+			for _, wantID := range test.wantIDs {
+				if !gotIDs[wantID] {
+					t.Errorf("result IDs = %v, want %q", gotIDs, wantID)
+				}
+			}
+		})
+	}
+}
+
 func TestSearchService_QueryByItemType(t *testing.T) {
 	items := []Item{
 		{ID: "1", ItemType: "movie", TorrentName: "Movie A", ProviderSlug: "test", ProviderURL: "https://example.com/1", MagnetURI: "magnet:?xt=urn:btih:1", MagnetXT: "urn:btih:1", Languages: []string{"pt-BR"}, InsertedAt: time.Now()},
