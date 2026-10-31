@@ -1,38 +1,37 @@
 <!-- bmad:context -->
-<!-- Verified 2026-09-19 against bbf39dde5d773e490b1cce4c0d8d74169c265731. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
+<!-- Verified 2026-10-30 against 9b351531e9b7d8a56cdb59fb3fada1e5bc5e814c. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
 
 ## Betor Search
 
-Betor Search is a Go 1.26 HTTP service that exposes a BeTor-backed search API and health endpoint from `cmd/server`. It keeps the in-memory catalog sync and search logic in `internal/search`, exposes the health contract in `internal/health`, and keeps planning artifacts and operational docs under `_bmad-output/` and `docs/`.
+Betor Search is a Go 1.26 HTTP service that exposes a BeTor-backed search API and health endpoint. It integrates BeTor catalog data for clients such as Prowlarr. Planning artifacts live under `_bmad-output/`, with API and Prowlarr references under `docs/`.
 
 ## Policy
 
 - Keep the HTTP bootstrap in `cmd/server`, business logic in `internal/*/application`, and handlers in `internal/*/transport`.
-- Treat configuration as environment-driven; default port is `8080`, and secrets or credentials must not be committed to the repo.
+- Read runtime configuration from environment variables; never commit secrets or credentials.
 - Preserve the `/health` contract and the public search route semantics unless code and tests are updated together.
 
 ## Where things are
 
 - Runtime entry point: `cmd/server/main.go`
-- Search service and sync logic: `internal/search/application/service.go`
+- Search service and catalog sync: `internal/search/application/service.go`
 - Health service and response contract: `internal/health/application/service.go`, `internal/health/contract/response.go`
-- Prowlarr/Cardigann definition: `betor-search.yml`
-- Planning and repo docs: `_bmad-output/`, `docs/prowlarr/`, `README.md`
+- BeTor API OpenAPI specification: `docs/betor/openapi.json`
+- When editing `betor-search.yml`, follow `docs/prowlarr/cardigann-yml-definition.md`; the local definition is `betor-search.yml`
+- Planning and operational docs: `_bmad-output/`, `docs/`, `README.md`
 
 ## Running and verifying
 
 - Use `go test ./...` for the project suite.
 - Use `go build -trimpath -ldflags "-s -w" -o betor-search ./cmd/server` for the release-style binary.
-- Run locally with `go run ./cmd/server`; default port is `8080`, override with `PORT=9090`.
-- CI verifies formatting with `gofmt -w ./... && git diff --exit-code`, then runs `go test ./...`, then builds the binary.
-- Do not assume a bare `go run .` or a different wrapper; the repo entry point is `./cmd/server`.
+- Run locally with `go run ./cmd/server`; do not assume `go run .` or another wrapper.
 
 ## Conventions that differ from defaults
 
-- Keep the HTTP port configurable via `PORT` with a default of `8080`; do not hard-code the port in handlers or service code.
+- Keep the HTTP port configurable through `PORT`, defaulting to `8080`.
 - Use env-driven overrides for sync behavior: `BETOR_SEARCH_DOWNLOAD_ITEMS_URL` and `BETOR_SEARCH_UPDATE_INTERVAL_MINUTES`.
 - Keep service catalog sync in memory and refresh on the configured interval; do not persist catalog state into the repo.
-- The public catalog dump lives at `https://v1.betor.top/download-items/`; the service should prefer that endpoint over any admin-only URL.
+- Use the public catalog URL `https://v1.betor.top/download-items/`; the gateway routes it to the same BeTor operation documented as `/v1/admin/download-items/`. Do not substitute an admin-only URL.
 
 ## Known pitfalls
 
